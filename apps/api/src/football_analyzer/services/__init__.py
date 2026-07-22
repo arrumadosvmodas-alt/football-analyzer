@@ -1,3 +1,3 @@
-from .analytics import MarketOpportunity, PoissonEngine
+﻿from .analytics import MarketScenario, PoissonEngine
 
-__all__ = ["MarketOpportunity", "PoissonEngine"]
+__all__ = ["MarketScenario", "PoissonEngine"]
