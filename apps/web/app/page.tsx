@@ -4,6 +4,7 @@ import {FormEvent, useEffect, useMemo, useState} from "react";
 
 type Fixture = {
   id: string;
+  provider: string;
   date: string;
   league: string;
   kickoff: string;
@@ -11,6 +12,8 @@ type Fixture = {
   away_team: string;
   home_xg: number;
   away_xg: number;
+  source: string;
+  data_quality: string;
 };
 
 type Scenario = {
@@ -19,6 +22,12 @@ type Scenario = {
   probability: number;
   confidence: number;
   insight: string;
+};
+
+type Learning = {
+  status: string;
+  sample_size: number;
+  calibration_factor: number;
 };
 
 const today = new Date().toISOString().slice(0, 10);
@@ -30,12 +39,17 @@ const confidenceLabel = (score: number) => {
   return "Baixa";
 };
 
+const sourceLabel = (quality: string) => quality === "real-provider" ? "Dados reais" : "Fallback demo";
+
 export default function Home() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [selectedFixtureId, setSelectedFixtureId] = useState("");
   const [activeFixture, setActiveFixture] = useState<Fixture | null>(null);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [dataSource, setDataSource] = useState("Carregando");
+  const [dataQuality, setDataQuality] = useState("loading");
+  const [learning, setLearning] = useState<Learning | null>(null);
   const [loadingFixtures, setLoadingFixtures] = useState(false);
   const [loadingAnalysis, setLoadingAnalysis] = useState(false);
   const [error, setError] = useState("");
@@ -58,9 +72,12 @@ export default function Home() {
         const data = await response.json();
         if (ignore) return;
         setFixtures(data.fixtures);
+        setDataSource(data.source || "Indisponivel");
+        setDataQuality(data.data_quality || "empty");
         setSelectedFixtureId(data.fixtures[0]?.id || "");
         setActiveFixture(null);
         setScenarios([]);
+        setLearning(null);
       } catch (err) {
         if (!ignore) setError(err instanceof Error ? err.message : "Nao foi possivel carregar as partidas.");
       } finally {
@@ -86,6 +103,9 @@ export default function Home() {
       const data = await response.json();
       setActiveFixture(data.fixture);
       setScenarios(data.scenarios);
+      setDataSource(data.data_source || data.fixture.source);
+      setDataQuality(data.data_quality || data.fixture.data_quality);
+      setLearning(data.learning || null);
       setCount((value) => value + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Nao foi possivel executar a analise.");
@@ -100,9 +120,9 @@ export default function Home() {
   return <main>
     <header>
       <div>
-        <span className="eyebrow">Cenarios estatisticos</span>
+        <span className="eyebrow">Cenarios estatisticos com IA interna</span>
         <h1>Football Analyzer</h1>
-        <p>Selecione uma data, escolha a partida e veja os mercados mais provaveis pela leitura estatistica do confronto.</p>
+        <p>Selecione uma data, escolha a partida e veja mercados provaveis calculados a partir dos dados coletados.</p>
       </div>
     </header>
 
@@ -123,9 +143,9 @@ export default function Home() {
 
     <section className="stats">
       <article><span>Partidas na data</span><strong>{loadingFixtures ? "..." : fixtures.length}</strong></article>
-      <article><span>Analises nesta sessao</span><strong>{count}</strong></article>
+      <article><span>Fonte</span><strong>{sourceLabel(dataQuality)}</strong><small>{dataSource}</small></article>
       <article><span>Cenario principal</span><strong className="positive">{best ? `${(best.probability * 100).toFixed(1)}%` : "-"}</strong></article>
-      <article><span>Media Top 8</span><strong>{scenarios.length ? `${(averageProbability * 100).toFixed(1)}%` : "-"}</strong></article>
+      <article><span>Aprendizado</span><strong>{learning ? learning.sample_size : 0}</strong><small>amostras calibradas</small></article>
     </section>
 
     <section className="panel">
@@ -150,6 +170,6 @@ export default function Home() {
         <p>Escolha a data e a partida. O sistema avalia varios mercados e mostra apenas os cenarios mais provaveis.</p>
       </div>}
     </section>
-    <footer>Dados demonstrativos ate conectar um provedor oficial de estatisticas. Probabilidade nao garante ocorrencia.</footer>
+    <footer>{dataQuality === "real-provider" ? "Dados coletados por provedor oficial configurado." : "Configure API_FOOTBALL_KEY no Railway para trocar o fallback por partidas reais."} Probabilidade nao garante ocorrencia.</footer>
   </main>;
 }

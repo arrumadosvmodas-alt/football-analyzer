@@ -1,4 +1,6 @@
 ﻿from football_analyzer.services.analytics import PoissonEngine
+from football_analyzer.services.fixtures import DemoProvider
+from football_analyzer.services.intelligence import ScenarioIntelligence
 
 
 def test_probabilities_are_bounded_and_1x2_sums_near_one():
@@ -18,3 +20,11 @@ def test_dynamic_top_selects_eight_from_broader_market_pool():
     assert len(scenarios) == 8
     assert len({item.market for item in scenarios}) == 8
     assert all(item.insight for item in scenarios)
+
+
+def test_intelligence_adds_source_and_learning_metadata():
+    fixture = DemoProvider().fixtures_for(__import__("datetime").date(2026, 7, 22))[0]
+    result = ScenarioIntelligence().analyze_fixture(fixture)
+    assert result["data_source"] == fixture.source
+    assert result["learning"]["status"] == "ready-for-feedback"
+    assert len(result["scenarios"]) == 8
