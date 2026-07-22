@@ -3,8 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from football_analyzer.services.analytics import PoissonEngine
 from football_analyzer.services.fixtures import available_dates, fixture_by_id, fixtures_for, parse_day
+from football_analyzer.services.intelligence import ScenarioIntelligence
 
-app = FastAPI(title="Football Analyzer API", version="0.4.0")
+app = FastAPI(title="Football Analyzer API", version="0.5.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -25,13 +26,22 @@ class FixtureAnalysisRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "healthy", "version": "0.4.0"}
+    return {"status": "healthy", "version": "0.5.0"}
 
 
 @app.get("/fixtures")
 def fixtures(date: str | None = Query(default=None)) -> dict[str, object]:
     day = parse_day(date)
-    return {"date": day.isoformat(), "dates": available_dates(), "fixtures": [item.model_dump() for item in fixtures_for(day)]}
+    items = fixtures_for(day)
+    provider_name = items[0].source if items else "Indisponivel"
+    quality = items[0].data_quality if items else "empty"
+    return {
+        "date": day.isoformat(),
+        "dates": available_dates(),
+        "source": provider_name,
+        "data_quality": quality,
+        "fixtures": [item.model_dump() for item in items],
+    }
 
 
 @app.post("/scenarios/preview")
@@ -45,12 +55,7 @@ def fixture_analysis(payload: FixtureAnalysisRequest) -> dict[str, object]:
     fixture = fixture_by_id(payload.fixture_id)
     if fixture is None:
         raise HTTPException(status_code=404, detail="Fixture not found")
-    ranked = PoissonEngine().scenarios(fixture.home_xg, fixture.away_xg)
-    return {
-        "model_version": "scenario-poisson-v1",
-        "fixture": fixture.model_dump(),
-        "scenarios": [_serialize(item) for item in ranked],
-    }
+    return ScenarioIntelligence().analyze_fixture(fixture)
 
 
 def _serialize(item) -> dict[str, object]:

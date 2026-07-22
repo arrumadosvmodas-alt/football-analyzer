@@ -7,7 +7,7 @@ client = TestClient(app)
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy", "version": "0.4.0"}
+    assert response.json() == {"status": "healthy", "version": "0.5.0"}
 
 
 def test_fixtures_returns_matches_for_selected_date():
@@ -15,8 +15,10 @@ def test_fixtures_returns_matches_for_selected_date():
     assert response.status_code == 200
     body = response.json()
     assert body["date"] == "2026-07-22"
+    assert body["source"]
+    assert body["data_quality"] in {"demo", "real-provider"}
     assert len(body["fixtures"]) >= 4
-    assert {"id", "home_team", "away_team", "home_xg", "away_xg"}.issubset(body["fixtures"][0])
+    assert {"id", "home_team", "away_team", "home_xg", "away_xg", "source"}.issubset(body["fixtures"][0])
 
 
 def test_fixture_analysis_returns_dynamic_top_8_scenarios():
@@ -25,6 +27,8 @@ def test_fixture_analysis_returns_dynamic_top_8_scenarios():
     assert response.status_code == 200
     body = response.json()
     items = body["scenarios"]
+    assert body["data_source"]
+    assert body["learning"]["status"] == "ready-for-feedback"
     assert len(items) == 8
     assert items == sorted(items, key=lambda item: item["probability"], reverse=True)
     assert len({item["market"] for item in items}) == 8
