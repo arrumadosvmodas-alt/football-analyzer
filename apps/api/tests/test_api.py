@@ -1,15 +1,44 @@
 ﻿from fastapi.testclient import TestClient
 from football_analyzer.main import app
+
 client = TestClient(app)
+
+
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy", "version": "0.2.0"}
-def test_preview_returns_ranked_opportunities():
-    response = client.post("/analyses/preview", json={"home_xg":1.6,"away_xg":1.2,"odds":{"home_win":2.2,"draw":3.4,"away_win":3.8,"over_2_5":1.95,"btts":1.9}})
+    assert response.json() == {"status": "healthy", "version": "0.4.0"}
+
+
+def test_fixtures_returns_matches_for_selected_date():
+    response = client.get("/fixtures?date=2026-07-22")
     assert response.status_code == 200
-    items = response.json()["opportunities"]
-    assert len(items) == 5
-    assert items == sorted(items, key=lambda item: item["ev"], reverse=True)
-def test_preview_rejects_invalid_xg():
-    assert client.post("/analyses/preview", json={"home_xg":0,"away_xg":1.2,"odds":{"draw":3.4}}).status_code == 422
+    body = response.json()
+    assert body["date"] == "2026-07-22"
+    assert len(body["fixtures"]) >= 4
+    assert {"id", "home_team", "away_team", "home_xg", "away_xg"}.issubset(body["fixtures"][0])
+
+
+def test_fixture_analysis_returns_dynamic_top_8_scenarios():
+    fixtures = client.get("/fixtures?date=2026-07-22").json()["fixtures"]
+    response = client.post("/analyses/fixture", json={"fixture_id": fixtures[0]["id"]})
+    assert response.status_code == 200
+    body = response.json()
+    items = body["scenarios"]
+    assert len(items) == 8
+    assert items == sorted(items, key=lambda item: item["probability"], reverse=True)
+    assert len({item["market"] for item in items}) == 8
+    assert all("odd" not in item and "ev" not in item for item in items)
+    assert all(item["insight"] for item in items)
+
+
+def test_preview_returns_ranked_scenarios_without_odds():
+    response = client.post("/scenarios/preview", json={"home_xg": 1.6, "away_xg": 1.2})
+    assert response.status_code == 200
+    items = response.json()["scenarios"]
+    assert len(items) == 8
+    assert items == sorted(items, key=lambda item: item["probability"], reverse=True)
+
+
+def test_fixture_analysis_rejects_unknown_fixture():
+    assert client.post("/analyses/fixture", json={"fixture_id": "nao-existe"}).status_code == 404

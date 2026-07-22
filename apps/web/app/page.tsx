@@ -1,15 +1,155 @@
 ﻿"use client";
-import {FormEvent,useMemo,useState} from "react";
-type O={market:string;selection:string;probability:number;odd:number;ev:number};
-const teams=["Flamengo","Palmeiras","Botafogo","Fluminense","Corinthians","São Paulo","Manchester City","Arsenal"];
-const initial={home_win:"2.20",draw:"3.40",away_win:"3.80",over_2_5:"1.95",btts:"1.90"};
-const confidence=(ev:number)=>ev>=.1?"Alta":ev>=.03?"Média":ev>0?"Baixa":"Negativa";
-export default function Home(){
- const[open,setOpen]=useState(false),[home,setHome]=useState("Flamengo"),[away,setAway]=useState("Palmeiras"),[hx,setHx]=useState("1.60"),[ax,setAx]=useState("1.20"),[odds,setOdds]=useState(initial),[results,setResults]=useState<O[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(""),[count,setCount]=useState(0);
- const api=process.env.NEXT_PUBLIC_API_URL||"http://localhost:8000";const avg=useMemo(()=>results.length?results.reduce((s,x)=>s+x.ev,0)/results.length:0,[results]);
- const odd=(k:keyof typeof odds,v:string)=>setOdds(o=>({...o,[k]:v}));
- async function submit(e:FormEvent){e.preventDefault();setError("");if(home===away)return setError("Escolha equipes diferentes.");const parsed=Object.fromEntries(Object.entries(odds).map(([k,v])=>[k,Number(v)]));if([Number(hx),Number(ax),...Object.values(parsed)].some(v=>!Number.isFinite(v)||v<=0))return setError("Preencha xG e odds com números válidos.");setLoading(true);try{const r=await fetch(`${api}/analyses/preview`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({home_xg:Number(hx),away_xg:Number(ax),odds:parsed})});if(!r.ok)throw new Error(`A API respondeu com status ${r.status}.`);const d=await r.json();setResults(d.opportunities);setCount(x=>x+1);setOpen(false)}catch(x){setError(x instanceof Error?x.message:"Não foi possível conectar à API.")}finally{setLoading(false)}}
- return <main><header><div><span className="eyebrow">MVP • Poisson v1</span><h1>Football Analyzer</h1><p>Oportunidades explicáveis, números auditáveis.</p></div><button onClick={()=>{setError("");setOpen(true)}}>Nova análise</button></header>
- <section className="stats"><article><span>Partida selecionada</span><strong>{home.slice(0,3).toUpperCase()} × {away.slice(0,3).toUpperCase()}</strong></article><article><span>Análises nesta sessão</span><strong>{count}</strong></article><article><span>EV médio</span><strong className={avg>0?"positive":""}>{results.length?`${avg>=0?"+":""}${(avg*100).toFixed(1)}%`:"—"}</strong></article></section>
- <section className="panel"><div className="panelTitle"><div><span className="live">ANÁLISE ATUAL</span><h2>{home} <small>vs</small> {away}</h2></div><p>xG {hx} × {ax}</p></div>{results.length?<div className="table"><div className="row head"><span>Mercado</span><span>Prob.</span><span>Odd</span><span>EV</span><span>Confiança</span></div>{results.map((m,i)=><div className="row" key={m.market}><span><b>{i+1}</b>{m.selection}</span><span>{(m.probability*100).toFixed(1)}%</span><span>{m.odd.toFixed(2)}</span><span className={m.ev>0?"positive":"negative"}>{m.ev>=0?"+":""}{(m.ev*100).toFixed(1)}%</span><span><i>{confidence(m.ev)}</i></span></div>)}</div>:<div className="empty"><strong>Nenhuma análise executada</strong><p>Clique em “Nova análise”, selecione as equipes e informe as odds.</p><button onClick={()=>setOpen(true)}>Começar agora</button></div>}</section><footer>Resultados estatísticos não garantem lucro • Apostar envolve risco de perda.</footer>
- {open&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}><section className="modal" role="dialog" aria-modal="true"><div className="modalHeader"><div><span className="eyebrow">SIMULAÇÃO</span><h2>Nova análise</h2></div><button className="close" onClick={()=>setOpen(false)}>×</button></div><form onSubmit={submit}><div className="formGrid"><label>Mandante<select value={home} onChange={e=>setHome(e.target.value)}>{teams.map(t=><option key={t}>{t}</option>)}</select></label><label>Visitante<select value={away} onChange={e=>setAway(e.target.value)}>{teams.map(t=><option key={t}>{t}</option>)}</select></label><label>xG mandante<input type="number" min="0.1" max="6" step="0.05" value={hx} onChange={e=>setHx(e.target.value)}/></label><label>xG visitante<input type="number" min="0.1" max="6" step="0.05" value={ax} onChange={e=>setAx(e.target.value)}/></label></div><h3>Odds decimais</h3><div className="oddsGrid"><label>Vitória mandante<input type="number" min="1.01" step=".01" value={odds.home_win} onChange={e=>odd("home_win",e.target.value)}/></label><label>Empate<input type="number" min="1.01" step=".01" value={odds.draw} onChange={e=>odd("draw",e.target.value)}/></label><label>Vitória visitante<input type="number" min="1.01" step=".01" value={odds.away_win} onChange={e=>odd("away_win",e.target.value)}/></label><label>Mais de 2,5<input type="number" min="1.01" step=".01" value={odds.over_2_5} onChange={e=>odd("over_2_5",e.target.value)}/></label><label>Ambas marcam<input type="number" min="1.01" step=".01" value={odds.btts} onChange={e=>odd("btts",e.target.value)}/></label></div>{error&&<p className="error">{error}</p>}<div className="actions"><button type="button" className="secondary" onClick={()=>setOpen(false)}>Cancelar</button><button disabled={loading}>{loading?"Calculando…":"Analisar partida"}</button></div></form></section></div>}</main>}
+
+import {FormEvent, useEffect, useMemo, useState} from "react";
+
+type Fixture = {
+  id: string;
+  date: string;
+  league: string;
+  kickoff: string;
+  home_team: string;
+  away_team: string;
+  home_xg: number;
+  away_xg: number;
+};
+
+type Scenario = {
+  market: string;
+  selection: string;
+  probability: number;
+  confidence: number;
+  insight: string;
+};
+
+const today = new Date().toISOString().slice(0, 10);
+const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+const confidenceLabel = (score: number) => {
+  if (score >= 0.78) return "Alta";
+  if (score >= 0.62) return "Media";
+  return "Baixa";
+};
+
+export default function Home() {
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [fixtures, setFixtures] = useState<Fixture[]>([]);
+  const [selectedFixtureId, setSelectedFixtureId] = useState("");
+  const [activeFixture, setActiveFixture] = useState<Fixture | null>(null);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [loadingFixtures, setLoadingFixtures] = useState(false);
+  const [loadingAnalysis, setLoadingAnalysis] = useState(false);
+  const [error, setError] = useState("");
+  const [count, setCount] = useState(0);
+
+  const averageProbability = useMemo(
+    () => scenarios.length ? scenarios.reduce((sum, item) => sum + item.probability, 0) / scenarios.length : 0,
+    [scenarios],
+  );
+  const best = scenarios[0];
+
+  useEffect(() => {
+    let ignore = false;
+    async function loadFixtures() {
+      setLoadingFixtures(true);
+      setError("");
+      try {
+        const response = await fetch(`${api}/fixtures?date=${selectedDate}`);
+        if (!response.ok) throw new Error(`A API respondeu com status ${response.status}.`);
+        const data = await response.json();
+        if (ignore) return;
+        setFixtures(data.fixtures);
+        setSelectedFixtureId(data.fixtures[0]?.id || "");
+        setActiveFixture(null);
+        setScenarios([]);
+      } catch (err) {
+        if (!ignore) setError(err instanceof Error ? err.message : "Nao foi possivel carregar as partidas.");
+      } finally {
+        if (!ignore) setLoadingFixtures(false);
+      }
+    }
+    loadFixtures();
+    return () => { ignore = true; };
+  }, [selectedDate]);
+
+  async function analyze(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedFixtureId) return;
+    setLoadingAnalysis(true);
+    setError("");
+    try {
+      const response = await fetch(`${api}/analyses/fixture`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({fixture_id: selectedFixtureId}),
+      });
+      if (!response.ok) throw new Error(`A API respondeu com status ${response.status}.`);
+      const data = await response.json();
+      setActiveFixture(data.fixture);
+      setScenarios(data.scenarios);
+      setCount((value) => value + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Nao foi possivel executar a analise.");
+    } finally {
+      setLoadingAnalysis(false);
+    }
+  }
+
+  const selectedFixture = fixtures.find((fixture) => fixture.id === selectedFixtureId) || null;
+  const displayFixture = activeFixture || selectedFixture;
+
+  return <main>
+    <header>
+      <div>
+        <span className="eyebrow">Cenarios estatisticos</span>
+        <h1>Football Analyzer</h1>
+        <p>Selecione uma data, escolha a partida e veja os mercados mais provaveis pela leitura estatistica do confronto.</p>
+      </div>
+    </header>
+
+    <section className="controlPanel">
+      <form onSubmit={analyze}>
+        <label>Data da rodada
+          <input type="date" value={selectedDate} onChange={(event) => setSelectedDate(event.target.value)} />
+        </label>
+        <label>Partida
+          <select value={selectedFixtureId} onChange={(event) => setSelectedFixtureId(event.target.value)} disabled={loadingFixtures || fixtures.length === 0}>
+            {fixtures.map((fixture) => <option key={fixture.id} value={fixture.id}>{fixture.kickoff} - {fixture.home_team} vs {fixture.away_team}</option>)}
+          </select>
+        </label>
+        <button disabled={loadingFixtures || loadingAnalysis || !selectedFixtureId}>{loadingAnalysis ? "Calculando..." : "Analisar cenarios"}</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+    </section>
+
+    <section className="stats">
+      <article><span>Partidas na data</span><strong>{loadingFixtures ? "..." : fixtures.length}</strong></article>
+      <article><span>Analises nesta sessao</span><strong>{count}</strong></article>
+      <article><span>Cenario principal</span><strong className="positive">{best ? `${(best.probability * 100).toFixed(1)}%` : "-"}</strong></article>
+      <article><span>Media Top 8</span><strong>{scenarios.length ? `${(averageProbability * 100).toFixed(1)}%` : "-"}</strong></article>
+    </section>
+
+    <section className="panel">
+      <div className="panelTitle">
+        <div>
+          <span className="live">{displayFixture?.league || "RODADA"}</span>
+          <h2>{displayFixture ? <>{displayFixture.home_team} <small>vs</small> {displayFixture.away_team}</> : "Escolha uma partida"}</h2>
+        </div>
+        {displayFixture && <p>{displayFixture.date} - {displayFixture.kickoff} - xG {displayFixture.home_xg.toFixed(2)} x {displayFixture.away_xg.toFixed(2)}</p>}
+      </div>
+
+      {scenarios.length ? <div className="table">
+        <div className="row head"><span>Cenario provavel</span><span>Probabilidade</span><span>Confianca</span><span>Base estatistica</span></div>
+        {scenarios.map((item, index) => <div className="row" key={item.market}>
+          <span><b>{index + 1}</b><em>{item.selection}</em></span>
+          <span className="positive">{(item.probability * 100).toFixed(1)}%</span>
+          <span><i>{confidenceLabel(item.confidence)}</i></span>
+          <span><small>{item.insight}</small></span>
+        </div>)}
+      </div> : <div className="empty">
+        <strong>Nenhuma analise executada</strong>
+        <p>Escolha a data e a partida. O sistema avalia varios mercados e mostra apenas os cenarios mais provaveis.</p>
+      </div>}
+    </section>
+    <footer>Dados demonstrativos ate conectar um provedor oficial de estatisticas. Probabilidade nao garante ocorrencia.</footer>
+  </main>;
+}

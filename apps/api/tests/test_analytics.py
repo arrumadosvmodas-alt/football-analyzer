@@ -1,4 +1,4 @@
-from football_analyzer.services.analytics import PoissonEngine
+﻿from football_analyzer.services.analytics import PoissonEngine
 
 
 def test_probabilities_are_bounded_and_1x2_sums_near_one():
@@ -7,7 +7,14 @@ def test_probabilities_are_bounded_and_1x2_sums_near_one():
     assert abs(result["home_win"] + result["draw"] + result["away_win"] - 1) < 0.001
 
 
-def test_ranking_uses_expected_value():
-    ranked = PoissonEngine().rank(1.6, 1.2, {"home_win": 2.2, "draw": 3.4, "away_win": 3.8, "over_2_5": 1.95, "btts": 1.9})
-    assert ranked == sorted(ranked, key=lambda item: item.ev, reverse=True)
-    assert ranked[0].ev >= ranked[-1].ev
+def test_scenarios_are_ranked_by_probability():
+    scenarios = PoissonEngine().scenarios(1.6, 1.2)
+    assert scenarios == sorted(scenarios, key=lambda item: item.probability, reverse=True)
+    assert scenarios[0].probability >= scenarios[-1].probability
+
+
+def test_dynamic_top_selects_eight_from_broader_market_pool():
+    scenarios = PoissonEngine().scenarios(1.9, 1.1)
+    assert len(scenarios) == 8
+    assert len({item.market for item in scenarios}) == 8
+    assert all(item.insight for item in scenarios)
